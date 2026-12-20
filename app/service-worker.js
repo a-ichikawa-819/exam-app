@@ -1,18 +1,20 @@
 const CACHE_PREFIX = "csv-exam-app-";
-const CACHE_NAME = `${CACHE_PREFIX}v1.1.2-r5`;
+const RELEASE = "1.1.2-r6";
+const CACHE_NAME = `${CACHE_PREFIX}v${RELEASE}`;
 const ASSETS = [
   "./",
   "./index.html",
   "./manual.html",
-  "./styles.css",
-  "./app.js",
+  `./styles.css?v=${RELEASE}`,
+  `./app.js?v=${RELEASE}`,
   "./manifest.webmanifest",
   "./icon.svg",
   "./data/questions.csv",
 ];
 
 self.addEventListener("install", (event) => {
-  event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(ASSETS)));
+  const requests = ASSETS.map((asset) => new Request(asset, { cache: "reload" }));
+  event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(requests)));
   self.skipWaiting();
 });
 
