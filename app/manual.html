@@ -82,6 +82,13 @@
         margin-bottom: 0;
         color: var(--muted);
       }
+
+      .release-link {
+        display: inline-block;
+        margin-top: 8px;
+        color: var(--accent);
+        text-underline-offset: 3px;
+      }
     </style>
   </head>
   <body>
@@ -89,6 +96,7 @@
       <header>
         <h1>試験アプリ 簡易マニュアル</h1>
         <p class="note">JSON形式の問題集を読み込み、演習・採点・復習・フラグ管理を行うための簡易ガイドです。</p>
+        <a class="release-link" href="#release-notes">リリースノート</a>
       </header>
 
       <section>
@@ -162,6 +170,21 @@
           <li><code>選択中の問題集だけエクスポート</code>: 選択中の問題集だけを保存します。</li>
         </ul>
         <p class="note">ブラウザのデータ削除や端末変更に備えて、重要な編集後は必ずJSONエクスポートしてください。</p>
+      </section>
+
+      <section id="release-notes" aria-labelledby="release-notes-title">
+        <h2 id="release-notes-title">リリースノート：v1.1.2</h2>
+        <h3>機能追加</h3>
+        <ul>
+          <li><strong>複数選択式の問題に対応。</strong> 複数の正解を設定でき、実施時は正解の組み合わせがすべて一致した場合のみ正解になります。選択途中の中断・再開にも対応しています。</li>
+          <li><strong>「フラグなし」を追加。</strong> 〇・△・×が付いていない問題だけを出題したり、ほかのフラグと組み合わせたりできます。</li>
+        </ul>
+        <h3>バグ修正・改善</h3>
+        <ul>
+          <li><strong>出題数を空欄で開始できるように修正。</strong> フラグを選ぶと対象件数が入ります。その後は自由に変更でき、空欄にすると対象の全問を出題します。</li>
+          <li><strong>フラグの保存形式を統一。</strong> 新しいJSONは <code>flags</code> のみを出力します。旧形式の <code>flag</code> も読み込めます。</li>
+          <li><strong>更新後に古い動作が残る問題を修正。</strong> 更新後はアプリを開き直すと、新しい動作が反映されます。</li>
+        </ul>
       </section>
     </main>
   </body>

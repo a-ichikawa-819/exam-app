@@ -1,6 +1,6 @@
 const CACHE_PREFIX = "csv-exam-app-";
 const RELEASE = "1.1.2-r6";
-const CACHE_NAME = `${CACHE_PREFIX}v${RELEASE}`;
+const CACHE_NAME = `${CACHE_PREFIX}v${RELEASE}-notes`;
 const ASSETS = [
   "./",
   "./index.html",
