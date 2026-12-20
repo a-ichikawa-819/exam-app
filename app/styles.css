@@ -87,11 +87,8 @@ button {
 .manual-link {
   display: inline-flex;
   align-items: center;
-  min-height: 36px;
-  color: var(--accent);
-  font-weight: 700;
-  white-space: nowrap;
-  text-underline-offset: 3px;
+  justify-content: center;
+  text-decoration: none;
 }
 
 .dashboard-view,
@@ -398,6 +395,7 @@ button:disabled {
 }
 
 button:focus-visible,
+.manual-link:focus-visible,
 input:focus-visible,
 textarea:focus-visible {
   outline: 3px solid rgba(19, 111, 99, 0.28);
