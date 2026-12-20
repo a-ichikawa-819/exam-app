@@ -71,6 +71,29 @@ button {
   padding: 16px;
 }
 
+.topbar h1 {
+  overflow-wrap: anywhere;
+}
+
+.topbar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-self: flex-start;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.manual-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  color: var(--accent);
+  font-weight: 700;
+  white-space: nowrap;
+  text-underline-offset: 3px;
+}
+
 .dashboard-view,
 .exam-view,
 .editor-view,
@@ -222,7 +245,7 @@ h2 {
 
 .flag-filter-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
 }
 
@@ -265,6 +288,29 @@ h2 {
 
 .flag-option.flag-cross:has(input:checked) {
   background: var(--warn-soft);
+}
+
+.flag-option.flag-none {
+  grid-column: 1 / -1;
+  justify-items: start;
+  font-size: 1rem;
+}
+
+.flag-option.flag-none:has(input:checked) {
+  background: var(--accent-soft);
+}
+
+.field-hint,
+.field-error {
+  font-size: 0.875rem;
+}
+
+.field-error {
+  color: var(--warn);
+}
+
+.field-label input[aria-invalid="true"] {
+  border-color: var(--warn);
 }
 
 .mode-grid,
@@ -599,6 +645,13 @@ textarea:focus-visible {
   background: var(--warn-soft);
 }
 
+.selection-count {
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-weight: 700;
+  margin-block: 8px;
+}
+
 .explanation {
   margin-top: 18px;
   max-width: 100%;
@@ -709,9 +762,13 @@ textarea:focus-visible {
 
 .choice-edit-row {
   display: grid;
-  grid-template-columns: 22px 24px 1fr;
+  grid-template-columns: 22px 24px minmax(0, 1fr) auto;
   gap: 8px;
   align-items: center;
+}
+
+.choice-editor .add-choice {
+  justify-self: start;
 }
 
 .exam-edit-form {

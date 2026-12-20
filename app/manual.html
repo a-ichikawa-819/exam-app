@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>試験アプリ 簡易マニュアル</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --bg: #f7f8f5;
+        --panel: #ffffff;
+        --ink: #202723;
+        --muted: #65716b;
+        --line: #d9dfd8;
+        --accent: #136f63;
+        --soft: #e6f2ef;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        line-height: 1.75;
+      }
+
+      main {
+        width: min(860px, 100%);
+        margin: 0 auto;
+        padding: 24px 16px 48px;
+      }
+
+      header,
+      section {
+        margin-bottom: 14px;
+        padding: 18px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--panel);
+      }
+
+      h1,
+      h2,
+      p {
+        margin-top: 0;
+      }
+
+      h1 {
+        margin-bottom: 8px;
+        font-size: 1.65rem;
+      }
+
+      h2 {
+        margin-bottom: 10px;
+        font-size: 1.18rem;
+        border-left: 5px solid var(--accent);
+        padding-left: 10px;
+      }
+
+      ul,
+      ol {
+        padding-left: 1.35rem;
+      }
+
+      li + li {
+        margin-top: 4px;
+      }
+
+      code {
+        padding: 2px 5px;
+        border-radius: 5px;
+        background: var(--soft);
+        color: var(--accent);
+        font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      }
+
+      .note {
+        margin-bottom: 0;
+        color: var(--muted);
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>試験アプリ 簡易マニュアル</h1>
+        <p class="note">JSON形式の問題集を読み込み、演習・採点・復習・フラグ管理を行うための簡易ガイドです。</p>
+      </header>
+
+      <section>
+        <h2>1. 問題集を読み込む</h2>
+        <ol>
+          <li>ダッシュボードの <code>インポート</code> を押します。</li>
+          <li>読み込みたいJSONファイルを選択します。</li>
+          <li>問題集が追加または更新されます。</li>
+        </ol>
+        <p>同じ問題集IDをインポートした場合、問題文・選択肢・解説は更新されます。既に付けた〇△×フラグは保持されます。</p>
+      </section>
+
+      <section>
+        <h2>2. 演習を開始する</h2>
+        <ol>
+          <li><code>実施する問題集</code> から問題集を選びます。</li>
+          <li><code>採点方式</code> を選びます。</li>
+          <li>必要に応じて <code>対象フラグ</code> を選びます。</li>
+          <li>フラグを選ぶと <code>実施する問題数</code> に対象件数が入ります。件数は変更でき、空欄なら絞り込み後の全問が出題されます。</li>
+          <li><code>スタート</code> を押します。</li>
+        </ol>
+      </section>
+
+      <section>
+        <h2>3. 回答と採点</h2>
+        <p>「3つ選択」のように表示される問題では、表示された数だけ選びます。採点では順番に関係なく、正解の組み合わせと完全に一致したときだけ正解になります。</p>
+        <ul>
+          <li><strong>都度採点:</strong> 1問ずつ回答し、<code>この問題を採点</code> を押して正誤と解説を確認します。</li>
+          <li><strong>一括採点:</strong> 全問回答後にまとめて採点します。</li>
+          <li><strong>中断したところから再開:</strong> 中断保存した演習を再開します。</li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>4. 対象フラグ</h2>
+        <p>〇・△・×を選ぶと、そのフラグが付いた問題だけを出題できます。複数選択もできます。</p>
+        <ul>
+          <li>未選択: 全問題を出題します。</li>
+          <li>△のみ選択: △が付いた問題だけを出題します。</li>
+          <li>△と×を選択: △または×が付いた問題を出題します。</li>
+          <li>フラグなし: 〇・△・×が一つも付いていない問題を出題します。たとえば「フラグなし」と△を選ぶと、どちらかに該当する問題が対象です。</li>
+        </ul>
+        <p>1問に複数フラグが付いていても、問題数は重複して数えません。</p>
+      </section>
+
+      <section>
+        <h2>5. 正答率と進捗</h2>
+        <p>問題画面の上部に <code>正答率 80% / 5問回答済み</code> のように表示されます。</p>
+        <p>都度採点では、採点ボタンを押した問題だけが正答率と進捗バーに反映されます。</p>
+      </section>
+
+      <section>
+        <h2>6. フラグを付ける</h2>
+        <p>各問題には〇・△・×のフラグを付けられます。複数のフラグを同時に付けることもできます。</p>
+        <ul>
+          <li>もう一度押すと、そのフラグだけ解除されます。</li>
+          <li>フラグはブラウザ内に保存されます。</li>
+          <li>JSONエクスポートすると、フラグ付きの状態をバックアップできます。</li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>7. 中断と再開</h2>
+        <p>演習中に <code>中断</code> を押すと、回答状況・問題順・フラグなどを保存してダッシュボードに戻ります。複数選択の途中でも中断できます。再開する場合は、採点方式で <code>中断したところから再開</code> を選び、<code>再開</code> を押します。</p>
+      </section>
+
+      <section>
+        <h2>8. データを保存する</h2>
+        <ul>
+          <li><code>全件エクスポート</code>: 問題集・フラグ・履歴を保存します。中断中の試験はファイルに含まれません。</li>
+          <li><code>選択中の問題集だけエクスポート</code>: 選択中の問題集だけを保存します。</li>
+        </ul>
+        <p class="note">ブラウザのデータ削除や端末変更に備えて、重要な編集後は必ずJSONエクスポートしてください。</p>
+      </section>
+    </main>
+  </body>
+</html>

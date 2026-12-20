@@ -1,10 +1,13 @@
 const DATA_URL = "data/questions.csv";
+const APP_VERSION = "1.1.2";
+const DATA_VERSION = 2;
 const SETS_KEY = "csv-exam-question-sets-v2";
 const ATTEMPTS_KEY = "csv-exam-attempts-v2";
 const ACTIVE_KEY = "csv-exam-active-set-v2";
 const EXPORT_REMINDER_KEY = "csv-exam-export-reminder-v1";
 const PAUSED_EXAM_KEY = "csv-exam-paused-v1";
 const VALID_FLAGS = ["circle", "triangle", "cross"];
+const NO_FLAG_FILTER = "none";
 
 const state = {
   sets: [],
@@ -39,6 +42,8 @@ const targetFlagInputs = Array.from(document.querySelectorAll("input[name='targe
 const shuffleChoicesOption = $("#shuffleChoicesOption");
 const shuffleQuestionsOption = $("#shuffleQuestionsOption");
 const questionLimitInput = $("#questionLimitInput");
+const questionLimitHint = $("#questionLimitHint");
+const questionLimitError = $("#questionLimitError");
 const startExamButton = $("#startExamButton");
 const openEditButton = $("#openEditButton");
 const openHistoryButton = $("#openHistoryButton");
@@ -126,7 +131,6 @@ function groupQuestions(rows) {
         id: row.question_id,
         text: row.question_text,
         explanation: "",
-        flag: "none",
         flags: [],
         choices: [],
       });
@@ -174,10 +178,24 @@ function normalizeQuestionFlagValue(question) {
 }
 
 function normalizeQuestionsFlags(questions) {
+  let changed = false;
   questions.forEach((question) => {
-    question.flags = normalizeQuestionFlagValue(question);
-    question.flag = question.flags[0] || "none";
+    if (!question || typeof question !== "object") return;
+    const flags = normalizeQuestionFlagValue(question);
+    if (Object.hasOwn(question, "flag") || !Array.isArray(question.flags) ||
+        question.flags.length !== flags.length || flags.some((flag, index) => flag !== question.flags[index])) {
+      question.flags = flags;
+      delete question.flag;
+      changed = true;
+    }
   });
+  return changed;
+}
+
+function countFlagConflicts(questions = []) {
+  return questions.filter((question) => Array.isArray(question.flags) && Object.hasOwn(question, "flag") &&
+    (normalizeQuestionFlagValue(question)[0] || null) !== (VALID_FLAGS.includes(question.flag) ? question.flag : null),
+  ).length;
 }
 
 function normalizeQuestionSetsFlags(sets) {
@@ -186,14 +204,12 @@ function normalizeQuestionSetsFlags(sets) {
   });
 }
 
-function normalizeQuestionFlags() {
-  normalizeQuestionSetsFlags(state.sets);
-  if (state.pausedExam?.exam?.questions) {
-    normalizeQuestionsFlags(state.pausedExam.exam.questions);
-  }
-  if (state.exam?.questions) {
-    normalizeQuestionsFlags(state.exam.questions);
-  }
+function normalizeAttemptQuestionFlags(attempts) {
+  let changed = false;
+  attempts.forEach((attempt) => {
+    if (Array.isArray(attempt.questions) && normalizeQuestionsFlags(attempt.questions)) changed = true;
+  });
+  return changed;
 }
 
 function saveSets() {
@@ -203,6 +219,7 @@ function saveSets() {
 }
 
 function saveAttempts() {
+  normalizeAttemptQuestionFlags(state.attempts);
   localStorage.setItem(ATTEMPTS_KEY, JSON.stringify(state.attempts));
 }
 
@@ -212,6 +229,7 @@ function saveExportReminder() {
 
 function savePausedExam() {
   if (state.pausedExam) {
+    if (state.pausedExam.exam?.questions) normalizeQuestionsFlags(state.pausedExam.exam.questions);
     localStorage.setItem(PAUSED_EXAM_KEY, JSON.stringify(state.pausedExam));
   } else {
     localStorage.removeItem(PAUSED_EXAM_KEY);
@@ -267,28 +285,61 @@ function showView(view) {
 
 function answeredCount() {
   if (!state.exam) return 0;
-  return state.exam.questions.filter((question) => state.exam.answers[question.id]).length;
+  return state.exam.questions.filter((question) => hasCompleteAnswer(question, state.exam.answers)).length;
 }
 
 function gradedAnsweredCount() {
   if (!state.exam) return 0;
-  return state.exam.questions.filter((question) => state.exam.answers[question.id] && isQuestionGraded(question.id)).length;
+  return state.exam.questions.filter((question) => hasCompleteAnswer(question, state.exam.answers) && isQuestionGraded(question.id)).length;
 }
 
 function correctGradedAnsweredCount() {
   if (!state.exam) return 0;
   return state.exam.questions.filter(
-    (question) => state.exam.answers[question.id] && isQuestionGraded(question.id) && selectedChoice(question)?.isCorrect,
+    (question) => isQuestionGraded(question.id) && isCorrectAnswer(question, state.exam.answers),
   ).length;
 }
 
 function isQuestionGraded(questionId) {
-  return Boolean(state.exam?.gradedQuestions[questionId] || state.exam?.finished);
+  return Boolean(state.exam?.finished || (state.exam && Object.hasOwn(state.exam.gradedQuestions, questionId) && state.exam.gradedQuestions[questionId]));
 }
 
-function selectedChoice(question) {
-  const selectedId = state.exam.answers[question.id];
-  return question.choices.find((choice) => choice.id === selectedId);
+function normalizeAnswer(value) {
+  return [...new Set((Array.isArray(value) ? value : [value]).filter((id) => typeof id === "string" && id))];
+}
+
+function normalizeAnswers(answers) {
+  return Object.assign(Object.create(null), Object.fromEntries(
+    Object.entries(answers || {}).map(([id, value]) => [id, normalizeAnswer(value)]),
+  ));
+}
+
+function answerIds(answers, questionId) {
+  return Object.hasOwn(answers || {}, questionId) ? normalizeAnswer(answers[questionId]) : [];
+}
+
+function requiredAnswerCount(question) {
+  return question.choices.filter((choice) => choice.isCorrect === true).length;
+}
+
+function hasCompleteAnswer(question, answers) {
+  const ids = answerIds(answers, question.id);
+  return ids.length > 0 && ids.length === requiredAnswerCount(question) &&
+    ids.every((id) => question.choices.some((choice) => choice.id === id));
+}
+
+function isCorrectAnswer(question, answers) {
+  if (!hasCompleteAnswer(question, answers)) return false;
+  const selected = new Set(answerIds(answers, question.id));
+  return question.choices.every((choice) => !choice.isCorrect || selected.has(choice.id));
+}
+
+function toggleChoice(question, ids, choiceId) {
+  if (!question.choices.some((choice) => choice.id === choiceId)) return ids;
+  const required = requiredAnswerCount(question);
+  if (required === 1) return [choiceId];
+  if (ids.includes(choiceId)) return ids.filter((id) => id !== choiceId);
+  return ids.length < required ? [...ids, choiceId] : ids;
 }
 
 function selectedTargetFlags() {
@@ -304,31 +355,45 @@ function hasQuestionFlag(question, flag) {
 }
 
 function questionMatchesTargetFlags(question, targetFlags) {
-  return targetFlags.some((flag) => hasQuestionFlag(question, flag));
+  const flags = questionFlags(question);
+  return targetFlags.length === 0 ||
+    targetFlags.some((target) => target === NO_FLAG_FILTER ? flags.length === 0 : flags.includes(target));
 }
 
 function scoreForExam() {
   if (!state.exam) return 0;
-  return state.exam.questions.filter((question) => selectedChoice(question)?.isCorrect).length;
+  return state.exam.questions.filter((question) => isCorrectAnswer(question, state.exam.answers)).length;
 }
 
-function selectedQuestionLimit() {
-  const value = Number.parseInt(questionLimitInput.value, 10);
-  return Number.isFinite(value) && value > 0 ? value : null;
+function validateQuestionLimit(raw, available) {
+  const input = raw.trim();
+  if (!input) return { limit: null };
+  const limit = Number(input);
+  if (!/^[0-9]+$/.test(input) || limit < 1) {
+    return { error: `1以上の整数を入力してください（上限 ${available}問）。` };
+  }
+  if (!Number.isSafeInteger(limit) || limit > available) {
+    return { error: `対象の問題数（${available}問）以下を入力してください。` };
+  }
+  return { limit };
 }
 
-function filteredQuestionCountForActiveSet() {
-  const set = activeSet();
+function filterExamQuestions(questions, targetFlags) {
+  return questions.filter((question) => questionMatchesTargetFlags(question, targetFlags));
+}
+
+function autofillQuestionLimit() {
   const targetFlags = selectedTargetFlags();
-  return targetFlags.length
-    ? set?.questions.filter((question) => questionMatchesTargetFlags(question, targetFlags)).length || 0
-    : set?.questions.length || 0;
+  questionLimitInput.value = targetFlags.length
+    ? String(filterExamQuestions(activeSet()?.questions || [], targetFlags).length)
+    : "";
+  showQuestionLimitError();
 }
 
-function syncQuestionLimitInputToFilteredCount() {
-  const filteredCount = filteredQuestionCountForActiveSet();
-  questionLimitInput.value = filteredCount ? String(filteredCount) : "";
-  questionLimitInput.max = filteredCount || "";
+function showQuestionLimitError(error = "") {
+  questionLimitInput.setAttribute("aria-invalid", String(Boolean(error)));
+  questionLimitError.textContent = error;
+  questionLimitError.hidden = !error;
 }
 
 function startExam() {
@@ -339,18 +404,22 @@ function startExam() {
 
   const set = activeSet();
   if (!set?.questions.length) return;
+  const targetFlags = selectedTargetFlags();
+  const eligible = filterExamQuestions(set.questions, targetFlags);
+  if (!eligible.length) return;
+  const { limit, error } = validateQuestionLimit(questionLimitInput.value, eligible.length);
+  showQuestionLimitError(error);
+  if (error) {
+    questionLimitInput.focus();
+    return;
+  }
   const options = {
-    targetFlags: selectedTargetFlags(),
+    targetFlags,
     shuffleChoices: shuffleChoicesOption.checked,
     shuffleQuestions: shuffleQuestionsOption.checked,
-    questionLimit: selectedQuestionLimit(),
+    questionLimit: limit,
   };
-  let questions = clone(set.questions);
-
-  if (options.targetFlags.length) {
-    questions = questions.filter((question) => questionMatchesTargetFlags(question, options.targetFlags));
-  }
-  if (!questions.length) return;
+  let questions = clone(eligible);
   if (options.shuffleQuestions) {
     questions = shuffleItems(questions);
   }
@@ -371,8 +440,8 @@ function startExam() {
     options,
     questions,
     currentIndex: 0,
-    answers: {},
-    gradedQuestions: {},
+    answers: Object.create(null),
+    gradedQuestions: Object.create(null),
     finished: false,
     startedAt: new Date().toISOString(),
   };
@@ -382,6 +451,8 @@ function startExam() {
 function resumePausedExam() {
   if (!state.pausedExam?.exam) return;
   state.exam = clone(state.pausedExam.exam);
+  state.exam.answers = normalizeAnswers(state.exam.answers);
+  state.exam.gradedQuestions = Object.assign(Object.create(null), state.exam.gradedQuestions);
   normalizeQuestionsFlags(state.exam.questions);
   state.needsExportReminder = Boolean(state.pausedExam.needsExportReminder);
   state.editingExamQuestionId = "";
@@ -391,6 +462,7 @@ function resumePausedExam() {
 function renderDashboard() {
   const set = activeSet();
   appTitle.textContent = "試験アプリ";
+  appTitle.title = `v${APP_VERSION}`;
   setCount.textContent = state.sets.length;
   questionTotal.textContent = state.sets.reduce((sum, item) => sum + item.questions.length, 0);
   const scores = state.attempts.map((attempt) => attempt.percent);
@@ -410,21 +482,17 @@ function renderDashboard() {
     : "問題集がありません。";
 
   const targetFlags = selectedTargetFlags();
-  const filteredCount = filteredQuestionCountForActiveSet();
-  if (!questionLimitInput.value && filteredCount) {
-    questionLimitInput.value = String(filteredCount);
-  }
-  const hasEmptyFlagFilter = Boolean(targetFlags.length && !filteredCount);
+  const filteredCount = filterExamQuestions(set?.questions || [], targetFlags).length;
   const isResumeMode = examModeSelect.value === "resume";
   startExamButton.disabled = isResumeMode
     ? !state.pausedExam?.exam
-    : !set?.questions.length || hasEmptyFlagFilter;
+    : !filteredCount;
   startExamButton.textContent = isResumeMode
     ? state.pausedExam?.exam
       ? "再開"
       : "中断データなし"
-    : hasEmptyFlagFilter
-      ? "対象フラグなし"
+    : !filteredCount
+      ? "対象の問題なし"
       : "スタート";
   targetFlagInputs.forEach((input) => {
     input.disabled = isResumeMode;
@@ -432,7 +500,7 @@ function renderDashboard() {
   shuffleChoicesOption.disabled = isResumeMode;
   shuffleQuestionsOption.disabled = isResumeMode;
   questionLimitInput.disabled = isResumeMode;
-  questionLimitInput.max = filteredCount || "";
+  questionLimitHint.textContent = isResumeMode ? "" : `対象: ${filteredCount}問`;
   openEditButton.disabled = !set;
   exportActiveSetButton.disabled = !set;
   renameSetButton.disabled = !set;
@@ -474,14 +542,17 @@ function renderQuestion(question) {
     return;
   }
 
-  const selectedId = state.exam.answers[question.id];
+  const selectedIds = answerIds(state.exam.answers, question.id);
+  const required = requiredAnswerCount(question);
+  const multiple = required > 1;
   const graded = isQuestionGraded(question.id);
   const choicesHtml = question.choices
     .map((choice, index) => {
-      const selected = selectedId === choice.id;
+      const selected = selectedIds.includes(choice.id);
       const resultClass = graded ? (choice.isCorrect ? " correct" : selected ? " incorrect" : "") : "";
+      const locked = graded || (multiple && !selected && selectedIds.length >= required);
       return `
-        <button class="choice${selected ? " selected" : ""}${resultClass}" type="button" data-choice-id="${choice.id}">
+        <button class="choice${selected ? " selected" : ""}${resultClass}" type="button" data-choice-id="${escapeAttribute(choice.id)}" aria-pressed="${selected}" ${locked ? 'aria-disabled="true"' : ""}>
           <span class="choice-marker">${index + 1}</span>
           <span>${escapeHtml(choice.text)}</span>
         </button>
@@ -489,7 +560,9 @@ function renderQuestion(question) {
     })
     .join("");
 
-  const stateLabel = graded ? (selectedChoice(question)?.isCorrect ? "正解" : "不正解") : selectedId ? "回答済み" : "未回答";
+  const stateLabel = graded ? (isCorrectAnswer(question, state.exam.answers) ? "正解" : "不正解")
+    : hasCompleteAnswer(question, state.exam.answers) ? "回答済み"
+    : selectedIds.length ? "選択中" : "未回答";
   const flagHtml = `
     <div class="flag-controls" aria-label="問題フラグ">
       ${flagButtonHtml(question, "circle", "〇")}
@@ -503,13 +576,14 @@ function renderQuestion(question) {
 
   examCard.innerHTML = `
     <div class="question-header">
-      <span>${question.id.toUpperCase()}</span>
+      <span>${escapeHtml(question.id.toUpperCase())}</span>
       <span>${stateLabel}</span>
     </div>
     <div class="question-tools">
       <button class="secondary-button compact" id="editExamQuestionButton" type="button">編集</button>
     </div>
     <div class="question-text">${escapeHtml(question.text)}</div>
+    ${multiple ? `<div class="selection-count">${required}つ選択（${selectedIds.length} / ${required}）</div>` : ""}
     <div class="choices">${choicesHtml}</div>
     ${explanationHtml}
     ${flagHtml}
@@ -517,9 +591,10 @@ function renderQuestion(question) {
 
   examCard.querySelectorAll(".choice").forEach((button) => {
     button.addEventListener("click", () => {
-      if (graded) return;
-      state.exam.answers[question.id] = button.dataset.choiceId;
+      if (button.getAttribute("aria-disabled") === "true") return;
+      state.exam.answers[question.id] = toggleChoice(question, selectedIds, button.dataset.choiceId);
       render();
+      [...examCard.querySelectorAll(".choice")].find((item) => item.dataset.choiceId === button.dataset.choiceId)?.focus();
     });
   });
 
@@ -536,32 +611,23 @@ function renderQuestion(question) {
 }
 
 function renderExamQuestionEditor(question) {
-  const choicesHtml = question.choices
-    .map(
-      (choice, index) => `
-        <label class="choice-edit-row">
-          <input type="radio" name="examCorrectChoice" value="${choice.id}" ${choice.isCorrect ? "checked" : ""}>
-          <span>${index + 1}</span>
-          <input type="text" value="${escapeAttribute(choice.text)}" data-choice-id="${choice.id}">
-        </label>
-      `,
-    )
-    .join("");
+  const source = state.sets.find((set) => set.id === state.exam.setId)?.questions.find((item) => item.id === question.id);
+  const draft = isQuestionGraded(question.id) && source ? source : question;
 
   examCard.innerHTML = `
     <form class="exam-edit-form" id="examEditForm">
       <div class="question-header">
-        <span>${question.id.toUpperCase()} / 編集中</span>
+        <span>${escapeHtml(question.id.toUpperCase())} / 編集中</span>
         <span>保存または破棄してください</span>
       </div>
       <label>
         問題文
-        <textarea id="examEditQuestionText" rows="5">${escapeHtml(question.text)}</textarea>
+        <textarea id="examEditQuestionText" rows="5">${escapeHtml(draft.text)}</textarea>
       </label>
-      <div class="choice-editor">${choicesHtml}</div>
+      <div class="choice-editor" aria-label="選択肢"></div>
       <label>
         解説
-        <textarea id="examEditExplanation" rows="8">${escapeHtml(question.explanation || "")}</textarea>
+        <textarea id="examEditExplanation" rows="8">${escapeHtml(draft.explanation || "")}</textarea>
       </label>
       <div class="summary-actions">
         <button class="primary-button" type="submit">保存</button>
@@ -570,11 +636,67 @@ function renderExamQuestionEditor(question) {
     </form>
   `;
 
+  renderChoiceEditor(examCard.querySelector(".choice-editor"), draft.choices);
   examCard.querySelector("#examEditForm").addEventListener("submit", saveExamQuestionEdit);
   examCard.querySelector("#discardExamEditButton").addEventListener("click", () => {
     state.editingExamQuestionId = "";
     render();
   });
+}
+
+function choiceEditRow(choice) {
+  return `<div class="choice-edit-row">
+    <input type="checkbox" ${choice.isCorrect ? "checked" : ""}>
+    <span class="choice-edit-index"></span>
+    <input type="text" value="${escapeAttribute(choice.text)}" data-choice-id="${escapeAttribute(choice.id)}">
+    <button class="secondary-button compact remove-choice" type="button">削除</button>
+  </div>`;
+}
+
+function renderChoiceEditor(container, choices) {
+  container.innerHTML = `${choices.map(choiceEditRow).join("")}
+    <button class="secondary-button compact add-choice" type="button">選択肢を追加</button>`;
+  function updateRows() {
+    const rows = container.querySelectorAll(".choice-edit-row");
+    rows.forEach((row, index) => {
+      const number = index + 1;
+      row.querySelector(".choice-edit-index").textContent = number;
+      row.querySelector("input[type='checkbox']").setAttribute("aria-label", `選択肢 ${number} を正解にする`);
+      row.querySelector("input[type='text']").setAttribute("aria-label", `選択肢 ${number}`);
+      const remove = row.querySelector(".remove-choice");
+      remove.disabled = rows.length <= 1;
+      remove.setAttribute("aria-label", `選択肢 ${number} を削除`);
+    });
+  }
+  container.onclick = (event) => {
+    if (event.target.closest(".add-choice")) {
+      const id = `choice-${globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}`}`;
+      const add = container.querySelector(".add-choice");
+      add.insertAdjacentHTML("beforebegin", choiceEditRow({ id, text: "", isCorrect: false }));
+      updateRows();
+      add.previousElementSibling.querySelector("input[type='text']").focus();
+    } else if (event.target.closest(".remove-choice")) {
+      event.target.closest(".choice-edit-row").remove();
+      updateRows();
+      container.querySelector(".add-choice").focus();
+    }
+  };
+  updateRows();
+}
+
+function readChoiceEditor(container) {
+  const choices = [...container.querySelectorAll(".choice-edit-row")].map((row) => {
+    const input = row.querySelector("input[type='text']");
+    return {
+      id: input.dataset.choiceId,
+      text: input.value.trim() || "未入力の選択肢",
+      isCorrect: row.querySelector("input[type='checkbox']").checked,
+    };
+  });
+  if (choices.some((choice) => choice.isCorrect)) return choices;
+  alert("正解を1つ以上選択してください。");
+  container.querySelector("input[type='checkbox']")?.focus();
+  return null;
 }
 
 function saveExamQuestionEdit(event) {
@@ -585,30 +707,24 @@ function saveExamQuestionEdit(event) {
   const form = event.currentTarget;
   const text = form.querySelector("#examEditQuestionText").value.trim() || "未入力の問題";
   const explanation = form.querySelector("#examEditExplanation").value.trim();
-  const correctId = form.elements.examCorrectChoice.value;
-
-  question.text = text;
-  question.explanation = explanation;
-  form.querySelectorAll("input[type='text'][data-choice-id]").forEach((input) => {
-    const choice = question.choices.find((item) => item.id === input.dataset.choiceId);
-    if (choice) {
-      choice.text = input.value.trim() || "未入力の選択肢";
-      choice.isCorrect = choice.id === correctId;
-    }
-  });
+  const choices = readChoiceEditor(form.querySelector(".choice-editor"));
+  if (!choices) return;
+  if (!isQuestionGraded(question.id)) {
+    Object.assign(question, { text, explanation, choices });
+    const valid = new Set(choices.map((choice) => choice.id));
+    const retained = answerIds(state.exam.answers, question.id).filter((id) => valid.has(id));
+    state.exam.answers[question.id] = retained.length <= requiredAnswerCount(question) ? retained : [];
+  }
 
   const set = state.sets.find((item) => item.id === state.exam.setId);
   const sourceQuestion = set?.questions.find((item) => item.id === question.id);
   if (sourceQuestion) {
-    sourceQuestion.text = question.text;
-    sourceQuestion.explanation = question.explanation;
-    question.choices.forEach((choice) => {
-      const sourceChoice = sourceQuestion.choices.find((item) => item.id === choice.id);
-      if (sourceChoice) {
-        sourceChoice.text = choice.text;
-        sourceChoice.isCorrect = choice.isCorrect;
-      }
-    });
+    sourceQuestion.text = text;
+    sourceQuestion.explanation = explanation;
+    const edited = new Map(choices.map((choice) => [choice.id, choice]));
+    const originalOrder = sourceQuestion.choices.map((choice) => choice.id);
+    sourceQuestion.choices = clone([...new Set([...originalOrder, ...edited.keys()])]
+      .filter((id) => edited.has(id)).map((id) => edited.get(id)));
     set.updatedAt = new Date().toISOString();
     saveSets();
   }
@@ -633,13 +749,11 @@ function setQuestionFlag(questionId, flag) {
   if (!question) return;
   const flags = questionFlags(question);
   question.flags = flags.includes(flag) ? flags.filter((item) => item !== flag) : [...flags, flag];
-  question.flag = question.flags[0] || "none";
 
   const set = state.sets.find((item) => item.id === state.exam.setId);
   const sourceQuestion = set?.questions.find((item) => item.id === questionId);
   if (sourceQuestion) {
     sourceQuestion.flags = [...question.flags];
-    sourceQuestion.flag = question.flag;
     set.updatedAt = new Date().toISOString();
     saveSets();
   }
@@ -649,10 +763,10 @@ function setQuestionFlag(questionId, flag) {
 function renderQuestionNav() {
   questionNav.innerHTML = state.exam.questions
     .map((question, index) => {
-      const selected = selectedChoice(question);
+      const complete = hasCompleteAnswer(question, state.exam.answers);
       const graded = isQuestionGraded(question.id);
-      const resultClass = graded && selected ? (selected.isCorrect ? " correct" : " incorrect") : "";
-      const answeredClass = selected ? " answered" : "";
+      const resultClass = graded && complete ? (isCorrectAnswer(question, state.exam.answers) ? " correct" : " incorrect") : "";
+      const answeredClass = complete ? " answered" : "";
       const currentClass = index === state.exam.currentIndex ? " current" : "";
       return `<button class="question-jump${answeredClass}${resultClass}${currentClass}" type="button" data-index="${index}">${index + 1}</button>`;
     })
@@ -670,7 +784,7 @@ function renderExamControls() {
   const question = state.exam.questions[state.exam.currentIndex];
   const isLast = state.exam.currentIndex === state.exam.questions.length - 1;
   const graded = isQuestionGraded(question.id);
-  const hasAnswer = Boolean(state.exam.answers[question.id]);
+  const hasAnswer = hasCompleteAnswer(question, state.exam.answers);
 
   prevButton.disabled = state.exam.currentIndex <= 0;
   nextButton.disabled = state.exam.currentIndex >= state.exam.questions.length - 1;
@@ -706,7 +820,7 @@ function gradeCurrentOrExam() {
   if (!state.exam) return;
   if (state.exam.mode === "instant") {
     const question = state.exam.questions[state.exam.currentIndex];
-    if (!state.exam.answers[question.id]) return;
+    if (isQuestionGraded(question.id) || !hasCompleteAnswer(question, state.exam.answers)) return;
     state.exam.gradedQuestions[question.id] = true;
     if (Object.keys(state.exam.gradedQuestions).length === state.exam.questions.length) {
       state.exam.finished = true;
@@ -771,7 +885,7 @@ function renderEditor() {
   editorList.innerHTML = set.questions
     .map(
       (question, index) => `
-        <button class="editor-item${question.id === state.activeEditQuestionId ? " active" : ""}" type="button" data-question-id="${question.id}">
+        <button class="editor-item${question.id === state.activeEditQuestionId ? " active" : ""}" type="button" data-question-id="${escapeAttribute(question.id)}">
           <strong>${index + 1}</strong>
           <span>${escapeHtml(question.text)}</span>
         </button>
@@ -792,17 +906,7 @@ function renderEditor() {
 
   editQuestionText.value = question.text;
   editExplanation.value = question.explanation || "";
-  choiceEditor.innerHTML = question.choices
-    .map(
-      (choice, index) => `
-        <label class="choice-edit-row">
-          <input type="radio" name="correctChoice" value="${choice.id}" ${choice.isCorrect ? "checked" : ""}>
-          <span>${index + 1}</span>
-          <input type="text" value="${escapeAttribute(choice.text)}" data-choice-id="${choice.id}">
-        </label>
-      `,
-    )
-    .join("");
+  renderChoiceEditor(choiceEditor, question.choices);
 }
 
 function saveEditedQuestion(event) {
@@ -811,14 +915,11 @@ function saveEditedQuestion(event) {
   const question = set.questions.find((item) => item.id === state.activeEditQuestionId);
   if (!question) return;
 
+  const choices = readChoiceEditor(choiceEditor);
+  if (!choices) return;
   question.text = editQuestionText.value.trim() || "未入力の問題";
   question.explanation = editExplanation.value.trim();
-  const correctId = editorForm.elements.correctChoice.value;
-  choiceEditor.querySelectorAll("input[type='text']").forEach((input) => {
-    const choice = question.choices.find((item) => item.id === input.dataset.choiceId);
-    choice.text = input.value.trim() || "未入力の選択肢";
-    choice.isCorrect = choice.id === correctId;
-  });
+  question.choices = choices;
   set.updatedAt = new Date().toISOString();
   saveSets();
   render();
@@ -832,7 +933,6 @@ function addQuestion() {
     id: questionId,
     text: "新しい問題文",
     explanation: "",
-    flag: "none",
     flags: [],
     choices: [1, 2, 3, 4].map((number) => ({
       id: `${questionId}_c${String(number).padStart(3, "0")}`,
@@ -873,12 +973,13 @@ function renderHistory() {
       const answersHtml = questions.length
         ? questions
             .map((question, index) => {
-              const choice = question.choices.find((item) => item.id === attempt.answers[question.id]);
-              const correct = choice?.isCorrect;
+              const selected = answerIds(attempt.answers, question.id);
+              const choices = question.choices.filter((item) => selected.includes(item.id));
+              const correct = isCorrectAnswer(question, attempt.answers);
               return `
                 <li class="${correct ? "answer-correct" : "answer-incorrect"}">
                   <span>問${index + 1}</span>
-                  <strong>${choice ? escapeHtml(choice.text) : "未回答"}</strong>
+                  <strong>${choices.length ? choices.map((choice) => escapeHtml(choice.text)).join("<br>") : "未回答"}</strong>
                   <em>${correct ? "正解" : "不正解"}</em>
                 </li>
               `;
@@ -898,8 +999,8 @@ function renderHistory() {
             </details>
           </div>
           <div class="history-score">
-            <strong>${attempt.percent}%</strong>
-            <span>${attempt.correct} / ${attempt.total}</span>
+            <strong>${escapeHtml(attempt.percent)}%</strong>
+            <span>${escapeHtml(attempt.correct)} / ${escapeHtml(attempt.total)}</span>
           </div>
         </article>
       `;
@@ -911,7 +1012,8 @@ function selectQuestionSet() {
   state.activeSetId = setSelect.value;
   state.activeEditQuestionId = "";
   saveSets();
-  syncQuestionLimitInputToFilteredCount();
+  if (selectedTargetFlags().length) autofillQuestionLimit();
+  else showQuestionLimitError();
   render();
 }
 
@@ -976,13 +1078,15 @@ function exportJsonData({ activeSetId, sets, attempts, filePrefix }) {
   const exportedAt = new Date().toISOString();
   const exportSets = clone(sets);
   normalizeQuestionSetsFlags(exportSets);
+  const exportAttempts = clone(attempts);
+  normalizeAttemptQuestionFlags(exportAttempts);
   const data = {
     schema: "csv-exam-app",
-    version: 1,
+    version: DATA_VERSION,
     exportedAt,
     activeSetId,
     sets: exportSets,
-    attempts,
+    attempts: exportAttempts.map((attempt) => ({ ...attempt, answers: normalizeAnswers(attempt.answers) })),
   };
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
   const url = URL.createObjectURL(blob);
@@ -1021,11 +1125,26 @@ function importAppData(data) {
     alert("このアプリのバックアップJSONではありません。");
     return;
   }
+  if (![undefined, 1, DATA_VERSION].includes(data.version)) {
+    alert("対応していないJSONのバージョンです。");
+    return;
+  }
 
-  const importSets = Array.isArray(data.sets) ? data.sets : data.set ? [data.set] : [];
-  const sets = importSets.filter(isValidQuestionSet);
-  if (!sets.length) {
+  const sets = data.sets ?? (data.set ? [data.set] : []);
+  if (!Array.isArray(sets) || !sets.length) {
     alert("取り込める問題集がありません。");
+    return;
+  }
+  const invalidSetIndex = sets.findIndex((set) => !isValidQuestionSet(set));
+  if (invalidSetIndex >= 0 || !hasUniqueIds(sets)) {
+    alert(invalidSetIndex >= 0
+      ? `問題集 ${invalidSetIndex + 1} の形式が不正です。問題・選択肢のIDが重複せず、正解が1件以上あることを確認してください。`
+      : "問題集のIDが重複しています。");
+    return;
+  }
+  const importedAttempts = data.attempts ?? [];
+  if (!Array.isArray(importedAttempts) || !importedAttempts.every(isValidImportedAttempt)) {
+    alert("履歴に無効な日付、回答、または問題データがあります。");
     return;
   }
 
@@ -1046,8 +1165,10 @@ function importAppData(data) {
 
   let addedCount = 0;
   let updatedCount = 0;
+  let flagConflictCount = 0;
   sets.forEach((set) => {
     if (skippedSetIds.has(set.id)) return;
+    flagConflictCount += countFlagConflicts(set.questions);
     const existingIndex = state.sets.findIndex((item) => item.id === set.id);
     if (existingIndex >= 0) {
       state.sets[existingIndex] = mergeImportedQuestionSet(state.sets[existingIndex], set, data.exportedAt);
@@ -1058,12 +1179,12 @@ function importAppData(data) {
     }
   });
 
-  const importedAttempts = Array.isArray(data.attempts) ? data.attempts : [];
   const existingAttemptIds = new Set(state.attempts.map((attempt) => attempt.id));
   let attemptCount = 0;
   importedAttempts.forEach((attempt) => {
     if (!attempt?.id || existingAttemptIds.has(attempt.id)) return;
-    state.attempts.push(attempt);
+    flagConflictCount += countFlagConflicts(attempt.questions ?? []);
+    state.attempts.push({ ...attempt, answers: normalizeAnswers(attempt.answers) });
     existingAttemptIds.add(attempt.id);
     attemptCount += 1;
   });
@@ -1074,13 +1195,15 @@ function importAppData(data) {
   state.exam = null;
   state.pausedExam = null;
   state.needsExportReminder = false;
-  normalizeQuestionFlags();
   saveSets();
   saveAttempts();
   savePausedExam();
   saveExportReminder();
+  const flagNotice = flagConflictCount
+    ? `\n旧形式と新形式のフラグが異なる ${flagConflictCount} 問は、JSON内の flags を優先しました。`
+    : "";
   alert(
-    `インポートしました。\n追加: ${addedCount} 件\n更新: ${updatedCount} 件\n履歴追加: ${attemptCount} 件\nスキップ: ${skippedSetIds.size} 件`,
+    `インポートしました。\n追加: ${addedCount} 件\n更新: ${updatedCount} 件\n履歴追加: ${attemptCount} 件\nスキップ: ${skippedSetIds.size} 件${flagNotice}`,
   );
   showView("dashboard");
 }
@@ -1097,16 +1220,10 @@ function mergeImportedQuestionSet(existingSet, importedSet, exportedAt) {
 }
 
 function normalizeImportedQuestionSet(set, exportedAt) {
-  const fallbackUpdatedAt = exportedAt || set.updatedAt || new Date().toISOString();
-  return {
-    ...clone(set),
-    updatedAt: set.updatedAt || fallbackUpdatedAt,
-    questions: set.questions.map((question) => ({
-      ...question,
-      flags: normalizeQuestionFlagValue(question),
-      flag: normalizeQuestionFlagValue(question)[0] || "none",
-    })),
-  };
+  const normalized = clone(set);
+  normalized.updatedAt = set.updatedAt || exportedAt || new Date().toISOString();
+  normalizeQuestionsFlags(normalized.questions);
+  return normalized;
 }
 
 function isBefore(left, right) {
@@ -1118,18 +1235,49 @@ function isBefore(left, right) {
 function isValidQuestionSet(set) {
   return (
     set &&
-    typeof set.id === "string" &&
+    isValidId(set.id) &&
     typeof set.title === "string" &&
-    Array.isArray(set.questions) &&
-    set.questions.every(
-      (question) =>
-        question &&
-        typeof question.id === "string" &&
-        typeof question.text === "string" &&
-        Array.isArray(question.choices) &&
-        question.choices.length > 0,
-    )
+    (set.updatedAt == null || Number.isFinite(Date.parse(set.updatedAt))) &&
+    isValidQuestionList(set.questions)
   );
+}
+
+function isValidId(value) {
+  return typeof value === "string" && Boolean(value.trim()) && !/[\r\n]/.test(value);
+}
+
+function hasUniqueIds(items) {
+  return new Set(items.map((item) => item.id)).size === items.length;
+}
+
+function isValidQuestionList(questions) {
+  return Array.isArray(questions) && questions.every((question) =>
+    question &&
+    isValidId(question.id) &&
+    typeof question.text === "string" &&
+    Array.isArray(question.choices) &&
+    question.choices.every((choice) =>
+      choice && isValidId(choice.id) && typeof choice.text === "string" && typeof choice.isCorrect === "boolean",
+    ) &&
+    hasUniqueIds(question.choices) &&
+    requiredAnswerCount(question) > 0,
+  ) && hasUniqueIds(questions);
+}
+
+function isValidImportedAttempt(attempt) {
+  if (!attempt || !isValidId(attempt.id) || !Number.isFinite(Date.parse(attempt.completedAt))) return false;
+  if (attempt.questions == null) return true;
+  if (!isValidQuestionList(attempt.questions)) return false;
+  const answers = attempt.answers ?? {};
+  if (typeof answers !== "object" || Array.isArray(answers)) return false;
+  const byId = new Map(attempt.questions.map((question) => [question.id, question]));
+  return Object.entries(answers).every(([id, answer]) => {
+    const question = byId.get(id);
+    const ids = Array.isArray(answer) ? answer : [answer];
+    return question && new Set(ids).size === ids.length &&
+      ids.length <= requiredAnswerCount(question) &&
+      ids.every((choiceId) => question.choices.some((choice) => choice.id === choiceId));
+  });
 }
 
 function render() {
@@ -1159,13 +1307,18 @@ renameSetButton.addEventListener("click", renameQuestionSet);
 startExamButton.addEventListener("click", startExam);
 targetFlagInputs.forEach((input) => {
   input.addEventListener("change", () => {
-    syncQuestionLimitInputToFilteredCount();
+    autofillQuestionLimit();
     render();
   });
 });
-examModeSelect.addEventListener("change", render);
-shuffleQuestionsOption.addEventListener("change", render);
-questionLimitInput.addEventListener("input", render);
+examModeSelect.addEventListener("change", () => {
+  showQuestionLimitError();
+  render();
+});
+questionLimitInput.addEventListener("input", () => showQuestionLimitError());
+questionLimitInput.addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && !startExamButton.disabled) startExam();
+});
 openEditButton.addEventListener("click", () => showView("editor"));
 openHistoryButton.addEventListener("click", () => showView("history"));
 exportDataButton.addEventListener("click", exportAppData);
@@ -1207,8 +1360,10 @@ async function init() {
   if (!state.activeSetId || !state.sets.some((set) => set.id === state.activeSetId)) {
     state.activeSetId = state.sets[0]?.id || "";
   }
-  normalizeQuestionFlags();
   saveSets();
+  if (normalizeAttemptQuestionFlags(state.attempts)) saveAttempts();
+  const pausedQuestions = state.pausedExam?.exam?.questions;
+  if (pausedQuestions && normalizeQuestionsFlags(pausedQuestions)) savePausedExam();
   showView("dashboard");
 }
 

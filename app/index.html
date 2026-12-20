@@ -16,7 +16,10 @@
           <p class="eyebrow">Exam Dashboard</p>
           <h1 id="appTitle">試験アプリ</h1>
         </div>
-        <button class="secondary-button compact" id="dashboardButton" type="button">ダッシュボード</button>
+        <div class="topbar-actions">
+          <a class="manual-link" href="manual.html" target="_blank" rel="noopener">マニュアル</a>
+          <button class="secondary-button compact" id="dashboardButton" type="button">ダッシュボード</button>
+        </div>
       </header>
 
       <section class="dashboard-view" id="dashboardView" aria-label="ダッシュボード">
@@ -92,6 +95,10 @@
                   <input name="targetFlag" type="checkbox" value="cross">
                   <span>×</span>
                 </label>
+                <label class="option-row flag-option flag-none">
+                  <input name="targetFlag" type="checkbox" value="none">
+                  <span>フラグなし</span>
+                </label>
               </div>
             </div>
             <div class="option-grid">
@@ -106,7 +113,10 @@
             </div>
             <label class="field-label">
               実施する問題数
-              <input id="questionLimitInput" type="number" min="1" step="1" inputmode="numeric" placeholder="未入力なら全問">
+              <input id="questionLimitInput" type="text" inputmode="numeric" placeholder="未入力なら全問"
+                aria-describedby="questionLimitHint questionLimitError">
+              <span class="field-hint" id="questionLimitHint"></span>
+              <span class="field-error" id="questionLimitError" role="alert" hidden></span>
             </label>
             <button class="primary-button" id="startExamButton" type="button">スタート</button>
           </div>
